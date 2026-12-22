@@ -11,7 +11,7 @@ export const mul = (a, b) => {
   return m;
 };
 export const transpose = m => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
-const apply = (m, v) => [0, 3, 6].map(i => m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2]);
+export const apply = (m, v) => [0, 3, 6].map(i => m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2]);
 
 export function toMatrix(v) {
   const t = Math.hypot(...v);
@@ -40,16 +40,36 @@ export const blend = (a, b, t) => mul(a, toMatrix(between(a, b).map(c => c * t))
 // Joint order is neck, head, left eye, right eye.
 export const headTurn = r => mul(r[0], r[1]);
 
-// Turn, tilt and lean in degrees, from the subject's side:
-// + is to their left, chin down, and head towards their right shoulder.
-export function poseDelta(live, target) {
-  const [tilt, turn, lean] = between(headTurn(live), headTurn(target)).map(c => c * DEG);
-  return { turn, tilt, lean, total: Math.hypot(turn, tilt, lean) };
+const about = [d => [0, d / DEG, 0], d => [d / DEG, 0, 0], d => [0, 0, d / DEG]].map(f => d => toMatrix(f(d)));
+
+// What the subject should do with their head, in degrees and in this order:
+// turn (+ to their left), then tilt (+ chin down), then lean (+ to their right
+// shoulder). Doing all three in turn lands exactly on the target.
+export function poseSteps(live, target) {
+  const m = mul(transpose(headTurn(live)), headTurn(target));
+  return {
+    turn: Math.atan2(m[2], m[8]) * DEG,
+    tilt: Math.asin(Math.min(1, Math.max(-1, -m[5]))) * DEG,
+    lean: Math.atan2(m[3], m[4]) * DEG,
+  };
 }
 
-// Mean angle between the two eyes' directions, relative to the head.
-export const gazeDelta = (live, target) =>
-  [2, 3].reduce((s, j) => s + Math.hypot(...between(live[j], target[j])) * DEG / 2, 0);
+// The head joint after doing part of each step. The neck stays put, as
+// shoulders do when someone is asked to turn their head.
+export function moveHead(live, { turn, tilt, lean }) {
+  const [y, x, z] = about;
+  return mul(live[1], mul(y(turn), mul(x(tilt), z(lean))));
+}
+
+// How far the eyes should move within the head: across (+ to their left), up.
+export function gazeStep(live, target) {
+  const aim = r => [2, 3].reduce((sum, j) => {
+    const [x, y, z] = [r[j][2], r[j][5], r[j][8]];
+    return [sum[0] + Math.atan2(x, z) * DEG / 2, sum[1] + Math.asin(y) * DEG / 2];
+  }, [0, 0]);
+  const from = aim(live), to = aim(target);
+  return { across: to[0] - from[0], up: to[1] - from[1] };
+}
 
 export function jointFrames(joints, parents, rotations, translation) {
   const frames = [];

@@ -10,27 +10,35 @@ import pathlib
 
 import cv2
 from gnm.shape import gnm_numpy
+from gnm.shape.conversion.openxr import openxr_conversion
 import numpy as np
+from scipy import spatial
 
 HEAD = dict(
     version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD
 )
 UNIT = 2e-5  # int16 steps, in metres: 0.02 mm, up to 0.65 m
 
-# Label -> the GNM vertex groups it gathers. Order is display order.
-REGIONS = {
-    'Brows': ('left_brow_region', 'middle_brow_region', 'right_brow_region'),
-    'Eyelids': ('left_orbital_region', 'right_orbital_region'),
-    'Nose': ('nose_region',),
-    'Cheeks': (
+# Parts of the face a subject can be asked to move, and the GNM vertex groups
+# that seed them. The jaw is separate: see `jaw` below.
+PARTS = {
+    'brows': ('left_brow_region', 'middle_brow_region', 'right_brow_region',
+              'forehead_region'),
+    'lids': ('left_orbital_region', 'right_orbital_region', 'eye_sockets',
+             'eyes'),
+    'cheeks': (
         'left_cheek_region', 'right_cheek_region',
         'left_infraorbital_region', 'right_infraorbital_region',
         'left_zygomatic_region', 'right_zygomatic_region',
+        'left_parotid_region', 'right_parotid_region',
+        'left_temple_region', 'right_temple_region',
+        'nose_region', 'ears',
     ),
-    'Lips': ('upper_lip_region', 'lower_lip_region'),
-    'Chin': ('chin_region',),
-    'Tongue': ('tongue',),
+    'lips': ('upper_lip_region', 'lower_lip_region', 'chin_region',
+             'mouth_sock', 'teeth', 'gums'),
+    'tongue': ('tongue',),
 }  # pyformat: disable
+FEATHER = 0.005  # metres
 KINDS = ('scleras', 'irises', 'pupils', 'upper_teeth_and_gums',
          'lower_teeth_and_gums', 'tongue')  # pyformat: disable
 
@@ -44,6 +52,26 @@ def metres(array: np.ndarray) -> str:
   if np.abs(steps).max() > 32767:
     raise ValueError('Geometry does not fit in int16.')
   return pack(steps, '<i2')
+
+
+def part_weights(gnm, groups: dict) -> np.ndarray:
+  """Feathered (parts, vertices) weights that sum to 1 at every vertex."""
+  points = np.asarray(gnm.template_vertex_positions)
+  seeds = np.stack([np.max([groups[g] for g in p], 0) for p in PARTS.values()])
+  labelled = seeds.max(0) > 0
+  nearest = spatial.cKDTree(points[labelled]).query(points)[1]
+  hard = np.eye(len(PARTS))[seeds[:, labelled].argmax(0)[nearest]]
+
+  # Only skin needs a soft seam; teeth and tongue move as whole pieces.
+  weights = hard.copy()
+  skin = np.flatnonzero(groups['skin_exterior'] > 0)
+  tree = spatial.cKDTree(points[skin])
+  for v, near in zip(skin, tree.query_ball_point(points[skin], 3 * FEATHER)):
+    near = skin[near]
+    gap = np.sum((points[near] - points[v]) ** 2, 1)
+    falloff = np.exp(-gap / (2 * FEATHER**2))
+    weights[v] = falloff @ hard[near] / falloff.sum()
+  return weights.T
 
 
 def main() -> None:
@@ -67,9 +95,16 @@ def main() -> None:
   reach = np.sum(
       [v for k, v in groups.items() if k.startswith('expression_basis_')], 0
   ).clip(0, 1)
-  region = np.zeros(gnm.num_vertices, np.uint8)
-  for i, names in enumerate(REGIONS.values(), 1):
-    region[np.max([groups[n] for n in names], 0) > 0] = i
+  parts = part_weights(gnm, groups)
+
+  # The OpenXR variant shares GNM Head's mesh, and names its expressions.
+  openxr = gnm_numpy.GNM.from_remote(
+      version=HEAD['version'], variant=gnm_numpy.GNMVariant.OPENXR_HEAD
+  )
+  channels = list(openxr.expression_names)
+  jaw = np.asarray(openxr.expression_basis)[channels.index('jaw_drop')]
+  mapper = openxr_conversion.OpenXRConversion.from_remote(HEAD['version'])
+
   kind = np.zeros(gnm.num_vertices, np.uint8)
   for i, name in enumerate(KINDS, 1):
     kind[groups[name] > 0] = min(i, 4) if i < 6 else 5
@@ -80,8 +115,14 @@ def main() -> None:
       'weights': pack(gnm.skinning_weights.T, '<f4'),
       'parents': np.asarray(gnm.joint_parent_indices).tolist(),
       'reach': pack(np.rint(reach * 255), 'u1'),
-      'region': pack(region, 'u1'),
-      'regionNames': list(REGIONS),
+      'partNames': list(PARTS),
+      'parts': [pack(np.rint(p * 255), 'u1') for p in parts],
+      'jaw': metres(jaw),
+      # Lower teeth ride on the jaw, so they show how far it is open.
+      'jawTeeth': np.flatnonzero(groups['lower_teeth_and_gums'] > 0)[
+          ::8
+      ].tolist(),
+      'channels': channels,
       'kind': pack(kind, 'u1'),
       'people': [],
       'heads': [],
@@ -111,6 +152,9 @@ def main() -> None:
           'camera': fit['camera_to_image'][frame].tolist(),
           'rotations': np.asarray(rotations).tolist(),
           'translation': fit['translation'][frame].tolist(),
+          'scores': np.asarray(mapper.pca_to_openxr(expression))
+          .round(3)
+          .tolist(),
           # Linear in the coefficients, so this holds for any identity.
           'expression': metres(
               np.tensordot(expression, gnm.expression_basis, 1)
