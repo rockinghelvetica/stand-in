@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mode B heat map</title>
+<meta name="claude:search" content="An interactive study of a face-matching camera guide. Pick a reference photo and a live photo, and a 3D head mesh over the live face is coloured by how far its pose and expression are from the reference. Compare three colouring approaches and drag sliders to simulate the subject moving into position. Grey studio look with blue and orange heat.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Mode B heat map</h1>
+  <p>The live head is coloured by how far it is from the reference. Face shape is ignored, so the two can be different people.</p>
+</header>
+<main>
+  <section id="stage" aria-label="Live view">
+    <div id="view">
+      <img id="livePhoto" alt="Live subject">
+      <canvas id="mesh" role="img" aria-label="Heat-mapped head mesh over the live subject"></canvas>
+      <figure id="reference"><img id="refPhoto" alt="Reference"><figcaption>Reference</figcaption></figure>
+      <p id="status" role="status">Loading heads…</p>
+    </div>
+    <dl id="cues" aria-label="What the subject should do">
+      <div><dt>Turn</dt><dd id="turn">–</dd></div>
+      <div><dt>Tilt</dt><dd id="tilt">–</dd></div>
+      <div><dt>Lean</dt><dd id="lean">–</dd></div>
+      <div><dt>Gaze</dt><dd id="gaze">–</dd></div>
+    </dl>
+    <div id="pickers">
+      <h2>Reference</h2><div class="strip" id="pickRef" role="group" aria-label="Reference photo"></div>
+      <h2>Live</h2><div class="strip" id="pickLive" role="group" aria-label="Live photo"></div>
+      <p class="note">Sample faces are AI-generated and ship with Google's GNM. The live side is a still photo that the sliders animate, not a camera feed.</p>
+    </div>
+  </section>
+
+  <section id="panel" aria-label="Controls">
+    <fieldset id="treatments">
+      <legend>How the two differences share the mesh</legend>
+      <label><input type="radio" name="treatment" id="t-split" value="split" checked><span>By region</span></label>
+      <label><input type="radio" name="treatment" id="t-gated" value="gated"><span>Pose first</span></label>
+      <label><input type="radio" name="treatment" id="t-total" value="total"><span>One heat</span></label>
+      <p id="about"></p>
+      <ul id="keys">
+        <li class="pose">Pose <i></i><small>0 to <b id="poseMax"></b>°</small></li>
+        <li class="expression">Expression <i></i><small>0 to <b id="exprMax"></b> mm</small></li>
+        <li class="total">Total movement <i></i><small>0 to <b id="totalMax"></b> mm</small></li>
+      </ul>
+    </fieldset>
+
+    <fieldset id="simulate">
+      <legend>Move the live head into place</legend>
+      <label for="poseMatch">Pose <output id="poseOut"></output></label>
+      <input type="range" id="poseMatch" min="0" max="100" value="0">
+      <label for="exprMatch">Expression and gaze <output id="exprOut"></output></label>
+      <input type="range" id="exprMatch" min="0" max="100" value="0">
+      <div class="row">
+        <button id="play" type="button">Play the match</button>
+        <button id="reset" type="button" class="quiet">Reset</button>
+      </div>
+    </fieldset>
+
+    <fieldset id="display">
+      <legend>Mesh</legend>
+      <label for="sensitivity">Sensitivity <output id="sensOut"></output></label>
+      <input type="range" id="sensitivity" min="50" max="300" step="10" value="100">
+      <label for="opacity">Opacity <output id="opacityOut"></output></label>
+      <input type="range" id="opacity" min="20" max="100" value="90">
+      <label class="check" for="arrows"><input type="checkbox" id="arrows"> Show which way the skin should move (3× length)</label>
+    </fieldset>
+
+    <section id="regions">
+      <h2>Expression difference, average mm</h2>
+      <ol id="bars"></ol>
+    </section>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

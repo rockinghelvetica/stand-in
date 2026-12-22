@@ -21,3 +21,5 @@ cd gnm
 pip install -e ".[predict-all]"
 
 Local setup: [docs/SETUP.md](docs/SETUP.md)
+
+Mode B study: [docs/MODE_B.md](docs/MODE_B.md)
