@@ -1,35 +1,39 @@
 import {
-  blend, gazeStep, jointFrames, moveHead, normals, poseSteps, skin, smoothstep, toMatrix,
+  blend, gazeStep, jointFrames, moveHead, normals, poseSteps, skin, smoothstep, stance, toMatrix,
 } from './math.js';
+import { UNNAMED, VIBES } from './vibes.js';
 import { createGuides } from './guides.js';
 import { eyeWords, faceWords, headWords, jawWords, TOLERANCE } from './words.js';
 
 const $ = id => document.getElementById(id);
 
 // The order a photographer would work in: place the head, then the eyes, then
-// the face. The three head moves only add up exactly in this order.
+// ask for the expression in one go. The three head moves only add up exactly in
+// this order.
 const STEPS = [
   { id: 'turn', name: 'Turn', group: 'Head' },
   { id: 'tilt', name: 'Chin', group: 'Head' },
-  { id: 'lean', name: 'Lean', group: 'Head' },
-  { id: 'eyes', name: 'Gaze', group: 'Eyes' },
-  { id: 'jaw', name: 'Jaw', group: 'Face' },
-  { id: 'lips', name: 'Lips', group: 'Face' },
-  { id: 'brows', name: 'Brows', group: 'Face' },
-  { id: 'lids', name: 'Eyelids', group: 'Face' },
-  { id: 'cheeks', name: 'Cheeks', group: 'Face' },
-  { id: 'tongue', name: 'Tongue', group: 'Face' },
+  { id: 'lean', name: 'Tilt', group: 'Head' },
+  { id: 'eyes', name: 'Eyes', group: 'Head' },
+  { id: 'expression', name: 'Face', group: 'Expression' },
 ];
+// The fallback: only spoken once the expression has been tried and missed.
+const PARTS = [
+  { id: 'jaw', name: 'Jaw' }, { id: 'lips', name: 'Lips' }, { id: 'brows', name: 'Brows' },
+  { id: 'lids', name: 'Eyelids' }, { id: 'cheeks', name: 'Cheeks' }, { id: 'tongue', name: 'Tongue' },
+].map(part => ({ ...part, group: 'Parts' }));
+const ROWS = [...STEPS, ...PARTS];
+const isPart = id => PARTS.some(p => p.id === id);
 // Pairs worth starting from. Shown only when both photos were exported.
 const EXAMPLES = [
+  { name: 'Smirk', ref: 'person_3_4', live: 'person_2_1' },
   { name: 'Wink', ref: 'person_2_2', live: 'person_1_1' },
-  { name: 'Side glance', ref: 'person_3_4', live: 'person_2_1' },
+  { name: 'Straighten up', ref: 'person_2_1', live: 'person_4_4' },
   { name: 'Gasp', ref: 'person_3_2', live: 'person_4_1' },
   { name: 'Near-identical', ref: 'person_1_4', live: 'person_4_4' },
 ];
 const HEAD_STEPS = ['turn', 'tilt', 'lean'];
-const FACE_ARROWS = 2; // more than this at once and none of them read
-const FULL = { pose: 20, gaze: 20, face: 8 }; // degrees, degrees, mm at full colour
+const MISS = 0.3; // how much of a missed part a pretend subject gets right
 
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
 const color = name => {
@@ -182,11 +186,11 @@ function createStudy(data) {
   const render = createRenderer($('mesh'), data.triangles);
   const points = new Float32Array(n * 3), normal = new Float32Array(n * 3);
   const tint = new Float32Array(n * 3), bind = new Float32Array(n * 3);
-  const clay = color('--clay'), blue = color('--pose'), orange = color('--expression');
+  const [rest, blue, red, yellow] = ['--rest', '--head', '--face', '--arrow'].map(color);
   // Base colour by part: skin, sclera, iris, pupil, teeth and gums, tongue.
-  const base = [clay, [0.95, 0.95, 0.93], [0.4, 0.37, 0.33], [0.08, 0.08, 0.08],
-    [0.95, 0.94, 0.9], [0.8, 0.72, 0.68]];
-  let live, ref, person, whole, face, crown;
+  const base = [rest, [0.8, 0.8, 0.79], [0.3, 0.28, 0.26], [0.04, 0.04, 0.04],
+    [0.78, 0.77, 0.74], [0.5, 0.42, 0.4]];
+  let live, ref, person, whole, face, crown, target;
 
   function pair(liveIndex, refIndex) {
     live = data.heads[liveIndex];
@@ -194,31 +198,40 @@ function createStudy(data) {
     person = data.people[live.person];
     whole = poseSteps(live.rotations, ref.rotations);
     face = splitFace(data, live, ref);
+    target = stance(data.people[ref.person].joints, data.parents, ref.rotations, ref.translation);
     crown = 0;
     for (let v = 0; v < n; v++) crown = Math.max(crown, person.bind[v * 3 + 1]);
   }
 
   // What each step still needs, given how much of it has been done.
-  function assess(done) {
+  function assess({ done, tried }) {
     const rotations = live.rotations.slice();
     rotations[1] = moveHead(live.rotations, {
       turn: whole.turn * done.turn, tilt: whole.tilt * done.tilt, lean: whole.lean * done.lean,
     });
     for (const j of [2, 3]) rotations[j] = blend(live.rotations[j], ref.rotations[j], done.eyes);
     const left = poseSteps(rotations, ref.rotations), gaze = gazeStep(rotations, ref.rotations);
+    const now = stance(person.joints, data.parents, live.rotations, live.translation);
     const steps = {};
     for (const id of HEAD_STEPS)
-      steps[id] = { left: left[id], words: headWords(id, left[id], whole[id]) };
-    steps.eyes = { left: gaze, words: eyeWords(gaze) };
-    for (const [id, { size }] of Object.entries(face.summary)) {
-      const remains = size * (1 - done[id]);
-      const words = remains < TOLERANCE[id] ? '' : face.say(id);
-      steps[id] = { left: remains, words: words && done[id] > 0.35 ? 'A little more' : words };
+      steps[id] = { left: left[id], words: headWords(id, left[id], whole[id], now, target) };
+    steps.eyes = { left: gaze, words: eyeWords(gaze, target) };
+    for (const { id } of PARTS) {
+      const remains = face.summary[id].size * (1 - done[id]);
+      steps[id] = { left: remains, words: remains < TOLERANCE[id] ? '' : face.say(id) };
     }
+    // The part furthest beyond its own tolerance is the one worth mentioning.
+    const worst = PARTS.map(p => p.id).filter(id => steps[id].words)
+      .sort((a, b) => steps[b].left / TOLERANCE[b] - steps[a].left / TOLERANCE[a])[0];
+    const vibe = VIBES[ref.photo.match(/([^/]+)\.jpg$/)?.[1]] ?? UNNAMED;
+    steps.expression = {
+      worst, vibe,
+      words: !worst ? '' : tried ? `Nearly. ${steps[worst].words}` : vibe,
+    };
     return { rotations, steps };
   }
 
-  function draw({ rotations, steps }, { done, active, amount, colour, arrows }) {
+  function draw({ rotations, steps }, { done, tried, active, together, colour, arrows }) {
     bind.set(person.bind);
     for (let i = 0; i < n * 3; i++) bind[i] += live.expression[i];
     for (const [id, field] of Object.entries(face.fields))
@@ -227,52 +240,55 @@ function createStudy(data) {
     skin(points, bind, data.weights, frames);
     normals(normal, points, data.triangles);
 
-    const groupOf = id => STEPS.find(s => s.id === id)?.group;
-    const inView = STEPS.map(({ id }) => id).filter(id => steps[id].words && (id === active
-      || amount === 'all' || amount === 'group' && groupOf(id) === groupOf(active)));
-    const shown = id => colour && inView.includes(id);
-    const together = inView.some(id => HEAD_STEPS.includes(id)) && inView.some(id => face.summary[id]);
-    const headLeft = Math.hypot(...HEAD_STEPS.filter(shown).map(id => steps[id].left));
-    const headHeat = headLeft ? Math.min(1, 0.25 + headLeft / FULL.pose) : 0;
-    const gazeHeat = shown('eyes') ? Math.min(1, 0.25 + Math.hypot(steps.eyes.left.across, steps.eyes.left.up) / FULL.gaze) : 0;
-    const fields = Object.entries(face.fields).filter(([id]) => shown(id)).map(([id, f]) => [f, 1 - done[id]]);
+    // One step, or all the head moves together; the face never joins them.
+    const group = [...HEAD_STEPS, 'eyes'];
+    const inView = !active ? [] : (together && group.includes(active) ? group : [active]).filter(id => steps[id].words);
+    // Colour says which part, at full strength, and drains as it lands.
+    const strength = id => {
+      const { left } = steps[id], size = id === 'eyes' ? Math.hypot(left.across, left.up) : Math.abs(left);
+      return Math.min(1, 0.35 + (size - TOLERANCE[id]) / 5);
+    };
+    const heat = ids => colour ? Math.max(0, ...ids.filter(id => inView.includes(id)).map(strength)) : 0;
+    const headHeat = heat(HEAD_STEPS), gazeHeat = heat(['eyes']);
+    const spoken = !inView.length || group.includes(active) ? []
+      : active !== 'expression' ? [active] : tried ? [steps.expression.worst] : PARTS.map(p => p.id);
+    const fields = colour ? spoken.map(id => [face.fields[id], 1 - done[id]]) : [];
     for (let v = 0; v < n; v++) {
       const i = v * 3, kind = data.kind[v];
       let x = 0, y = 0, z = 0;
-      for (const [field, rest] of fields) {
-        x += field[i] * rest; y += field[i + 1] * rest; z += field[i + 2] * rest;
+      for (const [field, part] of fields) {
+        x += field[i] * part; y += field[i + 1] * part; z += field[i + 2] * part;
       }
-      let hot = kind === 2 || kind === 3 ? 0 : Math.min(1, Math.hypot(x, y, z) * 1000 / FULL.face);
-      if (kind === 1) hot = gazeHeat;
-      // Head colour stays off the neck, and off the face when the face needs it.
-      const pose = kind ? 0 : headHeat * data.weights[v * 4 + 1] ** 2 * (together ? 1 - data.reach[v] : 1);
+      const wants = kind && kind !== 5 ? 0 : smoothstep(2.5, 5, Math.hypot(x, y, z) * 1000);
+      const turns = kind ? 0 : headHeat * smoothstep(0.35, 0.8, data.weights[v * 4 + 1]);
+      const looks = kind === 1 ? gazeHeat : 0;
       for (let c = 0; c < 3; c++) {
-        const posed = base[kind][c] * (1 - pose) + blue[c] * pose;
-        tint[i + c] = posed * (1 - hot) + orange[c] * hot;
+        let shade = base[kind][c];
+        shade += (blue[c] - shade) * turns;
+        shade += (red[c] - shade) * wants;
+        tint[i + c] = shade + (yellow[c] - shade) * looks;
       }
     }
     render({ camera: live.camera, size: live.size, points, normal, tint });
 
     const guides = createGuides(live.camera, frames[1], person.joints, crown);
     $('guides').setAttribute('viewBox', `0 0 ${live.size.join(' ')}`);
-    const biggest = inView.filter(id => face.summary[id])
-      .sort((a, b) => steps[b].left - steps[a].left).slice(0, FACE_ARROWS);
-    $('guides').innerHTML = !arrows ? '' : inView.map(id => {
-      if (!face.summary[id]) return guides[id](steps[id].left);
-      if (!biggest.includes(id)) return '';
-      return guides.face(face.summary[id].anchors.map(({ at, by }) => ({
-        from: at.map((c, i) => c + by[i] * done[id] + (i === 2 ? 0.006 : 0)),
-        by: by.map(c => c * (1 - done[id])),
-      })));
-    }).join('');
+    // A named expression gets no arrows: the name is the instruction.
+    const pushes = spoken.length === 1 ? guides.face(face.summary[spoken[0]].anchors.map(({ at, by }) => ({
+      from: at.map((c, i) => c + by[i] * done[spoken[0]] + (i === 2 ? 0.006 : 0)),
+      by: by.map(c => c * (1 - done[spoken[0]])),
+    }))) : '';
+    $('guides').innerHTML = !arrows ? '' : inView.filter(id => guides[id])
+      .map(id => guides[id](steps[id].left)).join('') + pushes;
   }
   return { pair, assess, draw };
 }
 
-const nothing = () => Object.fromEntries(STEPS.map(({ id }) => [id, 0]));
+const nothing = () => Object.fromEntries(ROWS.map(({ id }) => [id, 0]));
 const state = {
   ref: 0, live: 0, done: nothing(), focus: null,
-  amount: 'one', colour: true, arrows: true, mirror: false, opacity: 0.9,
+  tried: false, // whether the expression has been asked for by name yet
+  miss: false, together: false, colour: true, arrows: true, mirror: false, opacity: 1,
 };
 let study, queued = false, playing = 0;
 
@@ -287,17 +303,18 @@ function refresh() {
 const current = steps => state.focus ?? STEPS.find(({ id }) => steps[id].words)?.id ?? null;
 
 function paint() {
-  const now = study.assess(state.done), active = current(now.steps);
+  const now = study.assess(state), active = current(now.steps);
   study.draw(now, { ...state, active });
 
   $('say').textContent = active ? now.steps[active].words || 'Good.' : 'That’s it. Hold it there.';
-  for (const { id } of STEPS) {
+  for (const { id } of ROWS) {
     const row = $(`row-${id}`), { words } = now.steps[id];
     row.classList.toggle('active', id === active);
     row.classList.toggle('fine', !words);
-    row.querySelector('.words').textContent = words || (state.done[id] ? 'Good' : 'Fine as it is');
+    row.querySelector('.words').textContent = words || (state.done[id] ? 'Good' : 'Already there');
     row.querySelector('input').value = state.done[id] * 100;
   }
+  $('reference').classList.toggle('big', active === 'expression' && !state.tried);
   const progress = Math.max(...Object.values(state.done));
   // Once the head is moved it no longer lines up with the photo, so dim it.
   $('livePhoto').style.opacity = 1 - 0.7 * progress;
@@ -312,6 +329,7 @@ function choose(role, index, data) {
   state[role] = index;
   state.done = nothing();
   state.focus = null;
+  state.tried = false;
   $(role === 'ref' ? 'refPhoto' : 'livePhoto').src = data.heads[index].photo;
   const strip = $(role === 'ref' ? 'pickRef' : 'pickLive');
   [...strip.children].forEach((b, i) => b.setAttribute('aria-pressed', i === index));
@@ -325,21 +343,39 @@ function stop() {
   $('play').textContent = 'Play every step';
 }
 
-// Eases one step to done, pauses on "Good.", then calls `then`.
+// What an attempt at a step achieves. Asking for the expression moves the whole
+// face at once; a pretend miss leaves its hardest part mostly undone.
+function aims(id) {
+  if (id !== 'expression') return { [id]: 1 };
+  const { worst } = study.assess(state).steps.expression;
+  if (state.tried) return { [worst]: 1 };
+  const all = Object.fromEntries([['expression', 1], ...PARTS.map(p => [p.id, 1])]);
+  return state.miss ? { ...all, expression: 0.8, [worst]: MISS } : all;
+}
+
+// Eases one step into place, pauses on "Good.", then calls `then`.
 function perform(id, then) {
-  const from = state.done[id], start = performance.now();
+  const from = { ...state.done }, to = aims(id), start = performance.now();
+  const named = id === 'expression' && !state.tried;
   state.focus = id;
   const tick = now => {
-    const t = Math.max(0, now - start) / 1000;
-    state.done[id] = from + (1 - from) * smoothstep(0.7, 2.3, t);
-    if (t < 2.9) playing = requestAnimationFrame(tick);
-    else { state.focus = null; stop(); then?.(); }
+    const t = Math.max(0, now - start) / 1000, wait = named ? 1.4 : 0.7;
+    const part = smoothstep(wait, wait + (named ? 1.1 : 1.6), t);
+    for (const key in to) state.done[key] = from[key] + (Math.max(from[key], to[key]) - from[key]) * part;
+    if (t < wait + 2.2) playing = requestAnimationFrame(tick);
+    else {
+      if (named) state.tried = true;
+      if (!named && id === 'expression') state.done.expression = 1;
+      state.focus = null;
+      stop();
+      then?.();
+    }
     paint();
   };
   playing = requestAnimationFrame(tick);
 }
 
-const upcoming = () => current(study.assess(state.done).steps);
+const upcoming = () => current(study.assess(state).steps);
 
 function playAll() {
   const id = upcoming();
@@ -364,6 +400,7 @@ function reset() {
   stop();
   state.done = nothing();
   state.focus = null;
+  state.tried = false;
   refresh();
 }
 
@@ -387,7 +424,7 @@ function wire(data) {
     button.addEventListener('click', () => { choose('ref', find(ref), data); choose('live', find(live), data); });
     $('examples').append(button);
   }
-  for (const { id, name, group } of STEPS) {
+  for (const { id, name, group } of ROWS) {
     const row = document.createElement('li');
     row.id = `row-${id}`;
     row.innerHTML = `<label for="do-${id}"><b>${name}</b><span class="words"></span></label>
@@ -395,16 +432,20 @@ function wire(data) {
     row.querySelector('input').addEventListener('input', e => {
       stop();
       state.done[id] = e.target.value / 100;
+      if (id === 'expression') for (const p of PARTS) state.done[p.id] = state.done[id];
       state.focus = id;
       refresh();
     });
     // Let go, and the direction moves on to whatever is next.
-    row.querySelector('input').addEventListener('change', () => { state.focus = null; refresh(); });
+    row.querySelector('input').addEventListener('change', () => {
+      state.focus = null;
+      if (id === 'expression' || isPart(id)) state.tried = state.done[id] > 0;
+      refresh();
+    });
     $(`steps-${group}`).append(row);
   }
-  for (const key of ['colour', 'arrows', 'mirror'])
+  for (const key of ['together', 'miss', 'colour', 'arrows', 'mirror'])
     $(key).addEventListener('change', e => { state[key] = e.target.checked; refresh(); });
-  $('amount').addEventListener('change', e => { state.amount = e.target.value; refresh(); });
   $('opacity').addEventListener('input', e => { state.opacity = e.target.value / 100; refresh(); });
   $('next').addEventListener('click', () => { const id = upcoming(); if (id) perform(id); });
   $('play').addEventListener('click', () => {
@@ -436,16 +477,16 @@ try {
   study = createStudy(data);
   wire(data);
   const start = saved => {
-    const last = data.heads.length - 1, valid = saved?.done && 'jaw' in saved.done;
+    const last = data.heads.length - 1, valid = saved?.done && 'expression' in saved.done;
     if (valid) Object.assign(state, saved); // a republished page picks up where it was
-    const { done } = state;
-    const first = valid ? state : { ref: 5, live: 0 };
+    const { done, tried } = state;
+    const first = valid ? state : { ref: 11, live: 4 };
     state.live = Math.min(first.live, last);
     choose('ref', Math.min(first.ref, last), data);
     choose('live', state.live, data);
     state.done = done;
-    for (const key of ['colour', 'arrows', 'mirror']) $(key).checked = state[key];
-    $(`show-${state.amount}`).checked = true;
+    state.tried = tried;
+    for (const key of ['together', 'miss', 'colour', 'arrows', 'mirror']) $(key).checked = state[key];
     $('opacity').value = state.opacity * 100;
     refresh();
   };

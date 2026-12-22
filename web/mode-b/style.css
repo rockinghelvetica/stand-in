@@ -5,9 +5,10 @@
   --ink: light-dark(#161615, #f4f4f1);
   --soft: light-dark(#4b4b48, #bdbdb7);
   --line: light-dark(#b5b5b0, #4a4a47);
-  --clay: #dad6cf;
-  --pose: #2a78d6;
-  --expression: #eb6834;
+  --rest: #4b4c4e;
+  --head: #0a5cff;
+  --face: #ff2a1f;
+  --arrow: #ffd60a;
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
@@ -16,24 +17,23 @@
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Archivo, system-ui, sans-serif; }
 main { max-width: 1240px; margin: auto; padding: 20px max(16px, 3vw) 48px; display: grid; gap: 20px 28px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 h1 { margin: 6px 0 0; font-size: 22px; font-weight: 700; line-height: 1.1; }
-h2, legend { margin: 0; padding: 0; font-size: 16px; font-weight: 700; }
+h2 { margin: 0; padding: 0; font-size: 16px; font-weight: 700; }
 
 #say { margin: 0 0 14px; min-height: 2.1em; display: flex; align-items: end; font-size: clamp(28px, 3.6vw, 42px); font-weight: 800; font-stretch: 106%; line-height: 1.05; }
 #view { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: #111; border-radius: 6px; }
 #scene, #scene > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mirror { transform: scaleX(-1); }
-#reference { position: absolute; margin: 0; right: 10px; bottom: 10px; width: 24%; background: #111; color: #fff; border-radius: 4px; overflow: hidden; }
+#reference { position: absolute; margin: 0; right: 10px; bottom: 10px; width: 24%; background: #111; color: #fff; border-radius: 4px; overflow: hidden; transform-origin: 100% 100%; transition: width .25s; }
+#reference.big { width: 38%; }
 #reference img { display: block; width: 100%; }
 figcaption { padding: 3px 8px; font-size: 13px; font-weight: 600; }
 #status { position: absolute; left: 16px; bottom: 8px; color: #fff; font-weight: 600; }
 #status:empty { display: none; }
 
-#guides polyline { fill: none; stroke-width: 6; stroke-linejoin: round; }
-#guides .head { stroke: #1257b0; fill: #1257b0; }
-#guides .eyes, #guides .face { stroke: #b83a0a; fill: #b83a0a; }
-#guides polygon { stroke: none; }
-#guides .case { stroke: #fff; stroke-width: 11; }
-#guides polygon.case { fill: #fff; stroke-width: 5; stroke-linejoin: round; }
+#guides polyline { fill: none; stroke: var(--arrow); stroke-width: 8; stroke-linejoin: round; }
+#guides polygon { fill: var(--arrow); }
+#guides .case { stroke: #111; stroke-width: 12; }
+#guides polygon.case { fill: #111; stroke-width: 4; stroke-linejoin: round; }
 
 #pickers { margin-top: 16px; }
 #examples { margin-bottom: 14px; }
@@ -52,13 +52,7 @@ li.fine b { font-weight: 500; }
 li.active { background: light-dark(#e6e6e2, #3b3b39); }
 input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--ink); }
 
-fieldset { margin: 0 0 6px; border: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-legend { margin-bottom: 8px; }
-fieldset label { position: relative; }
-fieldset input { position: absolute; opacity: 0; }
-fieldset span { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--line); border-radius: 4px; font-weight: 600; cursor: pointer; text-align: center; }
-fieldset input:checked + span { background: var(--ink); color: var(--card); border-color: var(--ink); }
-fieldset input:focus-visible + span { outline: 3px solid var(--pose); outline-offset: 2px; }
+summary { padding-block: 10px; font-size: 15px; cursor: pointer; }
 .check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-right: 20px; cursor: pointer; }
 .check input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink); }
 .line { display: flex; justify-content: space-between; }
@@ -67,9 +61,10 @@ output { color: var(--soft); font-variant-numeric: tabular-nums; }
 button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 1px solid var(--ink); border-radius: 4px; background: var(--ink); color: var(--card); cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
 .quiet { background: none; color: var(--ink); border-color: var(--line); }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--pose); outline-offset: 2px; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--head); outline-offset: 2px; }
 .note { margin: 0; font-size: 14px; color: var(--soft); }
 
+@media (prefers-reduced-motion: reduce) { #reference { transition: none; } }
 @media (max-width: 680px) {
   main { grid-template-columns: minmax(0, 1fr); gap: 0; }
   #stage { display: contents; }

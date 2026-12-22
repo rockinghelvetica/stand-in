@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Mode B directions</title>
-<meta name="claude:search" content="An interactive study of a face-matching camera guide. Pick a reference photo and a live photo, and the page directs the live head into the reference pose and expression one step at a time, in words a photographer would use, with an arrow around the 3D head for each move. Each step has its own slider: turn, chin, lean, gaze, jaw, lips, brows, eyelids, cheeks, tongue. Formerly Mode B heat map.">
+<meta name="claude:search" content="An interactive study of a face-matching camera guide. Pick a reference photo and a live photo, and the page directs the live head like a photographer: pose moves one at a time with an arrow around the 3D head, then the expression in a single named ask such as passport photo or duck face, with part-by-part correction only if it is missed. Dark head, primary colours. Formerly Mode B heat map.">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -36,24 +36,22 @@
       <button id="reset" type="button" class="quiet">Reset</button>
     </div>
 
-    <div class="card"><h2>Head</h2><ol id="steps-Head"></ol></div>
-    <div class="card"><h2>Eyes</h2><ol id="steps-Eyes"></ol></div>
-    <div class="card"><h2>Face</h2><ol id="steps-Face"></ol></div>
+    <div class="card"><h2>Pose, one step at a time</h2><ol id="steps-Head"></ol></div>
+    <div class="card">
+      <h2>Expression, in one go</h2><ol id="steps-Expression"></ol>
+      <label class="check" for="miss"><input type="checkbox" id="miss"> Pretend they don’t quite get it</label>
+      <details><summary>Fallback, part by part</summary><ol id="steps-Parts"></ol></details>
+    </div>
 
     <div class="card" id="options">
-      <fieldset id="amount">
-        <legend>Show on the head</legend>
-        <label><input type="radio" name="amount" id="show-one" value="one" checked><span>One step</span></label>
-        <label><input type="radio" name="amount" id="show-group" value="group"><span>One group</span></label>
-        <label><input type="radio" name="amount" id="show-all" value="all"><span>Everything</span></label>
-      </fieldset>
+      <label class="check" for="together"><input type="checkbox" id="together"> Show all pose moves together</label>
       <label class="check" for="arrows"><input type="checkbox" id="arrows" checked> Arrows</label>
       <label class="check" for="colour"><input type="checkbox" id="colour" checked> Colour</label>
       <label class="check" for="mirror"><input type="checkbox" id="mirror"> Mirror, as the subject would see it</label>
       <label class="line" for="opacity">Mesh opacity <output id="opacityOut"></output></label>
-      <input type="range" id="opacity" min="20" max="100" value="90">
+      <input type="range" id="opacity" min="20" max="100" value="100">
     </div>
-    <p class="note">Left and right are the subject’s own. Arrows are drawn longer than the real move. Sample faces are AI-generated and ship with Google’s GNM; the live side is a still photo, not a camera feed.</p>
+    <p class="note">Left and right are the subject’s own. Expression names were written by hand for these photos. Arrows are drawn longer than the real move. Sample faces are AI-generated and ship with Google’s GNM; the live side is a still photo, not a camera feed.</p>
   </section>
 </main>
 <script type="module" src="app.js"></script>

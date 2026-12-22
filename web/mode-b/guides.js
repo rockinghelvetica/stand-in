@@ -19,12 +19,12 @@ export function createGuides(camera, headFrame, joints, crown) {
     const len = Math.hypot(x - px, y - py) || 1, ux = (x - px) / len, uy = (y - py) / len;
     const at = (along, across) => `${(x + ux * along - uy * across).toFixed(1)},${(y + uy * along + ux * across).toFixed(1)}`;
     const line = shape.map(p => p.map(c => c.toFixed(1)).join()).join(' ');
-    return `<g class="${kind}"><polyline class="case" points="${line}"/><polygon class="case" points="${at(13, 0)} ${at(-3, 10)} ${at(-3, -10)}"/>`
-      + `<polyline points="${line}"/><polygon points="${at(13, 0)} ${at(-3, 10)} ${at(-3, -10)}"/></g>`;
+    return `<g class="${kind}"><polyline class="case" points="${line}"/><polygon class="case" points="${at(17, 0)} ${at(-4, 13)} ${at(-4, -13)}"/>`
+      + `<polyline points="${line}"/><polygon points="${at(17, 0)} ${at(-4, 13)} ${at(-4, -13)}"/></g>`;
   };
   const arc = (degrees, place) => {
     const sweep = Math.sign(degrees) * Math.max(MIN_TURN, Math.min(75, Math.abs(degrees) * REACH));
-    return arrow(Array.from({ length: 25 }, (_, i) => place(sweep * i / 24 * Math.PI / 180)), 'head');
+    return arrow(Array.from({ length: 25 }, (_, i) => place(sweep * i / 24 * Math.PI / 180, sweep * Math.PI / 180)), 'head');
   };
 
   return {
@@ -35,7 +35,8 @@ export function createGuides(camera, headFrame, joints, crown) {
     // Over the crown, like a halo tipping.
     lean: d => {
       const middle = eyes[1] - 0.03, radius = crown - middle + 0.012;
-      return arc(d, a => [-radius * Math.sin(a), middle + radius * Math.cos(a), 0.05]);
+      // Centred on the crown and capped, so a big tilt stays in frame.
+      return arc(d, (a, whole) => { const b = a - whole / 2; return [-radius * Math.sin(b), middle + radius * Math.cos(b), 0.05]; });
     },
     eyes: ({ across, up }) => {
       const size = Math.hypot(across, up) || 1, length = 0.02 + 0.0016 * size;

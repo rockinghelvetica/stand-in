@@ -123,3 +123,24 @@ export const smoothstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+// How a head sits relative to the camera, in degrees. Photo axes: y points down.
+// yaw: + turned to their left of the lens. pitch: + chin down.
+// roll: + leaning to their left shoulder. lens: how far off the lens they look.
+export function stance(joints, parents, rotations, translation) {
+  const { r, t } = jointFrames(joints, parents, rotations, translation)[1];
+  const eyes = [0, 1, 2].map(i => (joints[2][i] + joints[3][i]) / 2);
+  const toLens = apply(r, eyes).map((c, i) => -(c + t[i]));
+  const across = v => Math.atan2(v[0], -v[2]) * DEG;
+  const down = v => Math.atan2(v[1], Math.hypot(v[0], v[2])) * DEG;
+  const nose = [r[2], r[5], r[8]];
+  const gaze = [2, 3].map(j => apply(r, [rotations[j][2], rotations[j][5], rotations[j][8]]))
+    .reduce((a, b) => a.map((c, i) => c + b[i]));
+  const cos = gaze.reduce((s, c, i) => s + c * toLens[i], 0) / Math.hypot(...gaze) / Math.hypot(...toLens);
+  return {
+    yaw: across(nose) - across(toLens),
+    pitch: down(nose) - down(toLens),
+    roll: Math.atan2(r[1], -r[4]) * DEG,
+    lens: Math.acos(Math.min(1, cos)) * DEG,
+  };
+}

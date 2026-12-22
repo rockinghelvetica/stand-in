@@ -8,28 +8,48 @@ export const TOLERANCE = {
   jaw: 1.5, lips: 3.5, brows: 3, lids: 2, cheeks: 2.5, tongue: 3, // mm
 };
 
-const HEAD = {
-  turn: ['Turn your head to your left', 'Turn your head to your right', 'to your left', 'to your right'],
-  tilt: ['Chin down', 'Chin up', 'down', 'up'],
-  lean: ['Tip your head to your right shoulder', 'Tip your head to your left shoulder', 'to the right', 'to the left'],
-};
+const ALMOST = 8; // degrees: from here it's nudges, not new instructions
 
-// `left` is what remains in degrees, `whole` is what the step started with.
-export function headWords(step, left, whole) {
-  const size = Math.abs(left), [plus, minus, more, less] = HEAD[step];
+// People steer by the camera and by upright, not by degrees. So when the target
+// is a place they already know (facing the lens, head straight), name the place.
+// `live` and `target` are stances from math.js.
+export function headWords(step, left, whole, live, target) {
+  const size = Math.abs(left);
   if (size < TOLERANCE[step]) return '';
-  const way = left > 0;
-  if (left * whole < 0) return `Too far, back ${way ? more : less}`;
-  if (size < 0.8 * Math.abs(whole) && size < 8) return `A little more ${way ? more : less}`;
-  return (way ? plus : minus) + (Math.abs(whole) < 8 ? ', just a little' : '');
+  const small = Math.abs(whole) < ALMOST;
+  const nudge = !small && size < ALMOST && size < 0.8 * Math.abs(whole);
+  const past = left * whole < 0;
+
+  if (step === 'turn') {
+    const side = left > 0 ? 'left' : 'right';
+    if (past) return `Back to your ${side} a touch`;
+    if (Math.abs(target.yaw) < 6) return nudge ? 'Nearly facing me' : 'Face the camera';
+    return nudge ? 'A little more' : `Turn ${small ? 'slightly ' : ''}to your ${side}`;
+  }
+  if (step === 'tilt') {
+    const way = left > 0 ? 'down' : 'up';
+    if (past) return `Chin back ${way} a touch`;
+    return nudge ? 'A little more' : `Chin ${way}${small ? ' a touch' : ''}`;
+  }
+  const straightening = Math.abs(target.roll) < 5;
+  if (straightening) return nudge || small ? 'Straighten up a touch' : 'Straighten up';
+  if (past) return 'Back a touch';
+  if (nudge) return 'A little more';
+  const same = live.roll * target.roll > 0 && Math.abs(live.roll) > 4;
+  if (same) return Math.abs(target.roll) < Math.abs(live.roll) ? 'Straighten up a touch' : 'Lean into it a bit more';
+  // roll > 0 leans to their left shoulder.
+  return `${small ? 'Slight head' : 'Head'} tilt, ${target.roll > 0 ? 'left' : 'right'} ear to your shoulder`;
 }
 
-export function eyeWords({ across, up }) {
+const AT_LENS = 20; // gaze is the least certain measurement, so be generous
+
+export function eyeWords({ across, up }, target) {
   if (Math.hypot(across, up) < TOLERANCE.eyes) return '';
+  if (target.lens < AT_LENS) return 'Eyes on the lens';
   const ways = [];
   if (Math.abs(up) > 2) ways.push(up > 0 ? 'up' : 'down');
   if (Math.abs(across) > 2) ways.push(`to your ${across > 0 ? 'left' : 'right'}`);
-  return `Look ${ways.join(' and ')}, with just your eyes`;
+  return `Just your eyes, look ${ways.join(' and ')}`;
 }
 
 // Each option: OpenXR channels, what to say for more of it, and for less.

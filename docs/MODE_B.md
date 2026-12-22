@@ -30,28 +30,30 @@ python -m http.server -d web/mode-b 8000
 Then open http://localhost:8000. For your own pictures, pass `standin.fit` a photo, or a
 folder of photos of one person.
 
-## The steps
+## How it directs
 
-| Step | What it is | Where its arrow goes |
-| :--- | :--- | :--- |
-| Turn, Chin, Lean | Head rotation, split into three moves that add up exactly when done in this order | Across the forehead, beside the cheek, over the crown |
-| Gaze | Eye rotation within the head | Out from the leading eye |
-| Jaw | How far the lower teeth move along GNM's OpenXR `jaw_drop` shape | On the skin that moves most, one per side |
-| Lips, Brows, Eyelids, Cheeks, Tongue | The rest of the expression, divided by feathered regions | Same |
+**Pose first, one step at a time.** Turn, chin, tilt, then eyes. The three head moves add up
+exactly only in that order, and the eyes have to follow the head. Each has its own arrow:
+across the forehead, beside the cheek, over the crown, and out from the leading eye.
 
-All ten at 100% reproduce the reference exactly, on the live person's own face shape.
-Position and distance from the camera are ignored.
+Where the target is a place people already know, the words name the place: "Face the
+camera", "Straighten up", "Eyes on the lens". Anything else gets a direction. This is judged
+from how the target head sits relative to the camera (`stance` in `web/mode-b/math.js`).
 
-**Order** is head, eyes, face. Gaze has to follow the head: "look up" means something
-different once the chin has dropped.
+**Then the expression, in one go.** The subject hears a name ("Passport photo", "Duck
+face") and the reference photo grows. No arrows. Names are written by hand per reference in
+`web/mode-b/vibes.js`; a photo without one gets "Make this face".
 
-**Words** for the face come from GNM's OpenXR mapper, which describes an expression as 68
-named amounts such as `outer_brow_raiser_r` or `jaw_drop`. Each step speaks for the channel
-that differs most, and names a side if only one side should move (`web/mode-b/words.js`).
+**Parts only as a fallback.** If the named ask leaves something out, the page mentions the
+one part that is furthest off, with arrows, then the next. Parts are jaw, lips, brows,
+eyelids, cheeks and tongue, worded from GNM's OpenXR expression channels
+(`web/mode-b/words.js`). "Pretend they don't quite get it" simulates a miss.
 
-**How much at once:** the three head arrows and one gaze arrow each have their own place, so
-they can share the screen. Face arrows can't: more than two and none of them read, so the
-page never draws arrows for more than two face steps.
+**Colour** marks which part is being asked for: blue for the head, red for the face, yellow
+for the eyes and arrows. It drains as the move lands.
+
+All sliders at 100% reproduce the reference pose and expression on the live person's own
+face shape. Position and distance from the camera are ignored.
 
 ## Known limits
 
@@ -60,4 +62,5 @@ page never draws arrows for more than two face steps.
   were set from only a few pairs.
 - Fits can mistake face shape for expression, so two people making the same face won't
   reach zero.
+- Whether a name gets the face in one try is untested. The page only simulates it.
 - The live side is a still photo. Nothing here has been tried on a moving person.
