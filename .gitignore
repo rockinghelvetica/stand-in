@@ -1,0 +1,9 @@
+.venv/
+vendor/
+out/
+.cache/
+__pycache__/
+.DS_Store
+.env
+# Reference and subject photos stay local
+photos/

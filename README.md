@@ -19,3 +19,5 @@ The new Google GNM head prediction pipeline is our basis
 git clone https://github.com/google/gnm.git
 cd gnm
 pip install -e ".[predict-all]"
+
+Local setup: [docs/SETUP.md](docs/SETUP.md)
